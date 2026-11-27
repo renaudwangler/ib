@@ -8,7 +8,7 @@ function Get-ibWebCache {
     else {$DestinationFile = Join-Path $DestinationFolder "$FileName.$Extension"}
     if (-not (Test-Path $DestinationFile)) {
         Write-Debug "Téléchargement de '$SourceUrl'"
-        Invoke-WebRequest -Uri $SourceUrl -OutFile $DestinationFile}
+        Invoke-WebRequest -Uri $SourceUrl -OutFile $DestinationFile -ErrorAction Stop}
     return $DestinationFile}
 
 function Convert-ibKnowledgeCheckToMarkdown {
@@ -29,7 +29,7 @@ function Convert-ibKnowledgeCheckToMarkdown {
 
 function get-ibGlobalCache {
 [CmdletBinding()]param([Parameter(Mandatory)][string]$CourseCode,[Parameter(Mandatory)][string]$CacheFolder)
-    $learnPath = 'https://learn.microsoft.com/en-us/training'
+    $learnPath = "https://learn.microsoft.com/$language/training"
     $KnowledgeCheckRepos = @('learn','learn-m365-pr')
     $KnownFiles = [System.Collections.Generic.HashSet[string]]::new()
     $LearningPathFolder = Join-Path $CacheFolder $CourseCode
@@ -84,10 +84,16 @@ function get-ibGlobalCache {
                             if ($UnitYaml -match 'source_path:\s*(.+)') {
                                 $SourcePath = $Matches[1].Trim()
                                 $KnowledgeCheckYaml = $null
+                                $KnowledgeCheckSourcePath = $Matches[1].Trim()
                                 foreach ($KnowledgeCheckRepo in $KnowledgeCheckRepos) {
-                                    $KnowledgeCheckYamlUrl = "https://raw.githubusercontent.com/MicrosoftDocs/$KnowledgeCheckRepo/main/$SourcePath"
+                                    $LocalSourcePath = $KnowledgeCheckSourcePath
+                                    $RepoPrefix = "$KnowledgeCheckRepo/"
+                                    if ($LocalSourcePath.StartsWith($RepoPrefix)) {
+                                    $LocalSourcePath = $LocalSourcePath.Substring($RepoPrefix.Length)}
+                                    $KnowledgeCheckYamlUrl ="https://raw.githubusercontent.com/MicrosoftDocs/$KnowledgeCheckRepo/main/$LocalSourcePath"
                                     try {
                                         $KnowledgeCheckYaml = Get-ibWebCache -SourceUrl $KnowledgeCheckYamlUrl -DestinationFolder $UnitsFolder -Extension 'yml'
+                                        if (-not (Test-Path $KnowledgeCheckYaml)) {throw "Téléchargement échoué"}
                                         $UnitContent = Convert-ibKnowledgeCheckToMarkdown -KnowledgeCheckFile $KnowledgeCheckYaml
                                         $IsKnowledgeCheck = $true
                                         break}
@@ -105,8 +111,9 @@ function get-ibGlobalCache {
                         $RawUrl = "https://learn.microsoft.com/en-us/training/" + ($OriginalImagePath -replace '^\.\./\.\./','' -replace '#.*$','')
                         $Extension = [System.IO.Path]::GetExtension($ImageFile).TrimStart('.')
                         $LocalImageFile = Get-ibWebCache -SourceUrl $RawUrl -DestinationFolder $ImagesFolder -Extension $Extension
-                        $UnitContent = $UnitContent.Replace($OriginalImagePath, $LocalImageFile)
-                        }
+                        $UnitContent = $UnitContent.Replace($OriginalImagePath, $LocalImageFile)}
+                    # Conversion des urls Learn relatives en urls absolues
+                    $UnitContent = $UnitContent -replace '\]\(/', '](https://learn.microsoft.com/'
                     Set-Content -Path $UnitFile -Value $UnitContent -Encoding UTF8 -Force
                     $UnitStructure += @{Title = $UnitTitle; File = $UnitFile; IsKnowledgeCheck = $IsKnowledgeCheck;}}}
             $ModuleStructure += @{File = $ModuleFile;Title = $ModuleTitle; Units = $UnitStructure}}
@@ -118,6 +125,7 @@ function Export-ibCourse {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)][string]$CourseCode,
+        [validateSet('en-us','fr-fr')][string]$language = 'en-us',
         [ValidateSet('Lecture', 'Complet')][string]$ExportProfile = 'Lecture')
     if (-not (Get-Command pandoc -ErrorAction SilentlyContinue)) {
         Write-Warning "Pandoc introuvable : installation"
@@ -126,7 +134,7 @@ function Export-ibCourse {
         Write-Warning "Python introuvable : installation"
         winget install --id Python.Python.3.13 --accept-package-agreements --accept-source-agreements -e }
     $env:Path = [System.Environment]::GetEnvironmentVariable( "Path", "Machine" ) + ";" + [System.Environment]::GetEnvironmentVariable( "Path", "User")
-    Install-Module powershell-yaml -Scope CurrentUser
+    Install-Module powershell-yaml -Scope CurrentUser -Force
     Import-Module powershell-yaml
     $CacheFolder = Join-Path (Get-Location) "cache"
     get-ibGlobalCache -CourseCode $courseCode -CacheFolder $CacheFolder

@@ -26,9 +26,8 @@ function Convert-ibKnowledgeCheckToMarkdown {
         $Markdown += ''
         $QuestionIndex++}
     return ($Markdown -join "`r`n")}
-
 function get-ibGlobalCache {
-[CmdletBinding()]param([Parameter(Mandatory)][string]$CourseCode,[Parameter(Mandatory)][string]$CacheFolder)
+    [CmdletBinding()]param([Parameter(Mandatory)][string]$CourseCode, [Parameter(Mandatory)][string]$CacheFolder, [Parameter(Mandatory)][string]$ExportProfile)
     $learnPath = "https://learn.microsoft.com/$language/training"
     $KnowledgeCheckRepos = @('learn','learn-m365-pr')
     $KnownFiles = [System.Collections.Generic.HashSet[string]]::new()
@@ -108,10 +107,11 @@ function get-ibGlobalCache {
                     foreach ($ImageMatch in $ImageMatches) {
                         $OriginalImagePath = $ImageMatch.Groups[1].Value
                         $ImageFile = (Split-Path $OriginalImagePath -Leaf) -replace '#.*$'
-                        $RawUrl = "https://learn.microsoft.com/en-us/training/" + ($OriginalImagePath -replace '^\.\./\.\./','' -replace '#.*$','')
+                        $RawUrl = "https://learn.microsoft.com/$language/training/" + ($OriginalImagePath -replace '^\.\./\.\./','' -replace '#.*$','')
                         $Extension = [System.IO.Path]::GetExtension($ImageFile).TrimStart('.')
                         $LocalImageFile = Get-ibWebCache -SourceUrl $RawUrl -DestinationFolder $ImagesFolder -Extension $Extension
-                        $UnitContent = $UnitContent.Replace($OriginalImagePath, $LocalImageFile)}
+                        $PublishedImagePath = "$CourseCode-$ExportProfile/$ImageFile"
+                        $UnitContent = $UnitContent.Replace($OriginalImagePath, $PublishedImagePath)}
                     # Conversion des urls Learn relatives en urls absolues
                     $UnitContent = $UnitContent -replace '\]\(/', '](https://learn.microsoft.com/'
                     Set-Content -Path $UnitFile -Value $UnitContent -Encoding UTF8 -Force
@@ -137,8 +137,12 @@ function Export-ibCourse {
     Install-Module powershell-yaml -Scope CurrentUser -Force
     Import-Module powershell-yaml
     $CacheFolder = Join-Path (Get-Location) "cache"
-    get-ibGlobalCache -CourseCode $courseCode -CacheFolder $CacheFolder
-
+    get-ibGlobalCache -CourseCode $CourseCode -CacheFolder $CacheFolder -ExportProfile $ExportProfile
+    $OutputBaseName = "$CourseCode-$ExportProfile"
+    $OutputImagesFolder = Join-Path (Get-Location) $OutputBaseName
+    if (Test-Path $OutputImagesFolder) {Remove-Item $OutputImagesFolder -Recurse -Force}
+    New-Item -ItemType Directory -Path $OutputImagesFolder -Force | Out-Null
+    Copy-Item -Path (Join-Path $CacheFolder "$CourseCode\images\*") -Destination $OutputImagesFolder -Recurse
 
     python -m pip install --upgrade --quiet pip
     python -m pip install --quiet -r ( Join-Path $PSScriptRoot '..\requirements.txt' )

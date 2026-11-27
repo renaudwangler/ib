@@ -11,11 +11,9 @@ OUTPUT_PROFILE = ( sys.argv[2] if len(sys.argv) > 2 else "Lecture" )
 
 # Paramètres du script
 CACHE_FOLDER = Path("./cache")
-EXPORT_FOLDER = Path("./exports")
 CACHE_FOLDER.mkdir(exist_ok=True)
-EXPORT_FOLDER.mkdir(exist_ok=True)
 OUTPUT_MD = CACHE_FOLDER / f"{COURSE_CODE}-{OUTPUT_PROFILE}.md"
-OUTPUT_HTML = EXPORT_FOLDER / f"{COURSE_CODE}-{OUTPUT_PROFILE}.html"
+OUTPUT_HTML = Path(f"{COURSE_CODE}-{OUTPUT_PROFILE}.html")
 if OUTPUT_PROFILE == "Lecture":
     KEEP_INTRODUCTION = False
     KEEP_SUMMARY = False

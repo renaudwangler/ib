@@ -1,3 +1,53 @@
+function Export-ibMarkdown {
+    [CmdletBinding()]param([Parameter(Mandatory)][string]$CourseCode,[Parameter(Mandatory)][string]$CacheFolder, [ValidateSet('Lecture','Complet')][string]$ExportProfile = 'Lecture')
+    $StructureFile = Join-Path $CacheFolder "$CourseCode\structure.json"
+    $CourseStructure = Get-Content $StructureFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($ExportProfile -eq 'Lecture') {
+        $KeepIntroduction = $false
+        $KeepSummary = $false
+        $KeepExercises = $false}
+    else {
+        $KeepIntroduction = $true
+        $KeepSummary = $true
+        $KeepExercises = $true}
+    $OutputMarkdown = Join-Path $CacheFolder "$CourseCode-$ExportProfile.md"
+    Write-Host "$($CourseStructure.LearningPaths.Count) Learning Paths trouvés"
+    $AllContent = @()
+    $FirstLearningPath = $true
+    foreach ($LearningPath in $CourseStructure.LearningPaths) {
+        Write-Host "[LP] $($LearningPath.Title)"
+        if (-not $FirstLearningPath) {$AllContent += "`r`n`r`n\newpage`r`n`r`n"}
+        $FirstLearningPath = $false
+        $AllContent += "# $($LearningPath.Title)`r`n"
+        $FirstModule = $true
+        foreach ($Module in $LearningPath.Modules) {
+            Write-Host "    [MODULE] $($Module.Title)"
+            if (-not $FirstModule) {$AllContent += "`r`n`r`n\newpage`r`n`r`n"}
+            $FirstModule = $false
+            $AllContent += "## $($Module.Title)`r`n"
+            foreach ($Unit in $Module.Units) {
+                $UnitTitle = $Unit.Title
+                if (!$KeepIntroduction -and $UnitTitle.ToLower() -eq 'introduction') {
+                    Write-Host "        [Introduction ignorée]"
+                    continue}
+                if (!$KeepSummary -and $UnitTitle.ToLower() -eq 'summary') {
+                    Write-Host "        [Summary ignoré]"
+                    continue}
+                if (!$KeepExercises -and $UnitTitle.ToLower().StartsWith('exercise')) {
+                    Write-Host "        [Exercise ignoré]"
+                    continue}
+                Write-Host "        $UnitTitle"
+                try {
+                    $UnitContent = Get-Content $Unit.File -Raw -Encoding UTF8
+                    $Patterns = @('Completed\s*<br><br>\s*~\s*\d+\s*minutes?', 'Completed\s*<br><br>\s*~\s*\d+\s*minute', 'Completed')
+                    foreach ($Pattern in $Patterns) {
+                    $UnitContent = [regex]::Replace($UnitContent, $Pattern, '', 'IgnoreCase')}
+                    $UnitContent = [regex]::Replace($UnitContent, '-\s*\d+\s*minutes?', '', 'IgnoreCase')
+                    $AllContent += $UnitContent.Trim()}
+                catch {Write-Warning ("Erreur unité : $($_.Exception.Message)")}}}}
+    Set-Content -Path $OutputMarkdown -Value ($AllContent -join "`r`n`r`n") -Encoding UTF8
+    Write-Host "Markdown créé : $OutputMarkdown"
+    return $OutputMarkdown}
 function Get-ibWebCache {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$SourceUrl, [Parameter(Mandatory)][string]$DestinationFolder, [string]$Extension = "html")
@@ -35,7 +85,7 @@ function get-ibGlobalCache {
     $ImagesFolder = Join-Path $LearningPathFolder "images"
     $CourseUrl = "$learnPath/courses/$CourseCode"
     $CourseFile = Get-ibWebCache -SourceUrl $CourseUrl -DestinationFolder $CacheFolder
-    $CourseContent = Get-Content $CourseFile -Raw
+    $CourseContent = Get-Content $CourseFile -Raw -Encoding UTF8
     #Analyse de l'accueil pour trouver les Learning Path
     $LPMatches = [regex]::Matches($CourseContent, '<meta[^>]*name="learn_item"[^>]*content="([^"]+)"')
     $lpStructure = @()
@@ -45,7 +95,7 @@ function get-ibGlobalCache {
         $LpUrl = "$learnPath/paths/$($Content -replace '^learn\.wwl\.', '')/"
         $LpFile = Get-ibWebCache -SourceUrl $LpUrl -DestinationFolder $LearningPathFolder
         if (-not $KnownFiles.Add($LPFile)) {continue}
-        $LpContent = Get-Content $LpFile -Raw
+        $LpContent = Get-Content $LpFile -Raw -Encoding UTF8
         if ($LpContent -match 'property="og:title"[^\>]*content="([^"]+)"') {
             $LpTitle = $Matches[1] -replace '\s*-\s*Training$'}
         #Analyse du Learning Path pour trouver les modules
@@ -56,7 +106,7 @@ function get-ibGlobalCache {
             $ModuleFolder = join-path $LearningPathFolder ([System.IO.Path]::GetFileNameWithoutExtension($lpFile))
             $ModuleFile = Get-ibWebCache -SourceUrl $ModuleUrl -DestinationFolder $ModuleFolder
             if (-not $KnownFiles.Add($ModuleFile)) {continue}
-            $ModuleContent = Get-Content $ModuleFile -Raw
+            $ModuleContent = Get-Content $ModuleFile -Raw -Encoding UTF8
             if ($ModuleContent -match 'property="og:title"[^\>]*content="([^"]+)"') {
             $ModuleTitle = $Matches[1] -replace '\s*-\s*Training$'}
             #Récupération des informations pour les urls
@@ -71,7 +121,7 @@ function get-ibGlobalCache {
                     $UnitsFolder = Join-Path $ModuleFolder ([System.IO.Path]::GetFileNameWithoutExtension($ModuleFile))
                     $UnitFile = Get-ibWebCache -SourceUrl $UnitUrl -DestinationFolder $UnitsFolder -Extension "md"
                     if (-not $KnownFiles.Add($UnitFile)) {continue}
-                    $UnitContent = Get-Content $UnitFile -Raw
+                    $UnitContent = Get-Content $UnitFile -Raw -Encoding UTF8
                     #Suppression du FrontMatter YAML
                     $IsKnowledgeCheck = $false
                     $KnowledgeCheckYaml = $null
@@ -109,7 +159,7 @@ function get-ibGlobalCache {
                         $ImageFile = (Split-Path $OriginalImagePath -Leaf) -replace '#.*$'
                         $RawUrl = "https://learn.microsoft.com/$language/training/" + ($OriginalImagePath -replace '^\.\./\.\./','' -replace '#.*$','')
                         $Extension = [System.IO.Path]::GetExtension($ImageFile).TrimStart('.')
-                        $LocalImageFile = Get-ibWebCache -SourceUrl $RawUrl -DestinationFolder $ImagesFolder -Extension $Extension
+                        Get-ibWebCache -SourceUrl $RawUrl -DestinationFolder $ImagesFolder -Extension $Extension
                         $PublishedImagePath = "$CourseCode-$ExportProfile/$ImageFile"
                         $UnitContent = $UnitContent.Replace($OriginalImagePath, $PublishedImagePath)}
                     # Conversion des urls Learn relatives en urls absolues
@@ -130,9 +180,6 @@ function Export-ibCourse {
     if (-not (Get-Command pandoc -ErrorAction SilentlyContinue)) {
         Write-Warning "Pandoc introuvable : installation"
         winget install --id JohnMacFarlane.Pandoc --accept-package-agreements --accept-source-agreements -e }
-    if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-        Write-Warning "Python introuvable : installation"
-        winget install --id Python.Python.3.13 --accept-package-agreements --accept-source-agreements -e }
     $env:Path = [System.Environment]::GetEnvironmentVariable( "Path", "Machine" ) + ";" + [System.Environment]::GetEnvironmentVariable( "Path", "User")
     Install-Module powershell-yaml -Scope CurrentUser -Force
     Import-Module powershell-yaml
@@ -143,9 +190,5 @@ function Export-ibCourse {
     if (Test-Path $OutputImagesFolder) {Remove-Item $OutputImagesFolder -Recurse -Force}
     New-Item -ItemType Directory -Path $OutputImagesFolder -Force | Out-Null
     Copy-Item -Path (Join-Path $CacheFolder "$CourseCode\images\*") -Destination $OutputImagesFolder -Recurse
-
-    python -m pip install --upgrade --quiet pip
-    python -m pip install --quiet -r ( Join-Path $PSScriptRoot '..\requirements.txt' )
-    $PythonScript = Join-Path $PSScriptRoot "..\Private\export-course.py"
-    $Python = Get-Command python -ErrorAction Stop
-    & $Python.Source $PythonScript $CourseCode $ExportProfile }
+    $MarkdownFile = Export-ibMarkdown -CourseCode $CourseCode -CacheFolder $CacheFolder -ExportProfile $ExportProfile
+    pandoc $MarkdownFile -s -o "$CourseCode-$ExportProfile.html"}

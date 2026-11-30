@@ -8,11 +8,11 @@
 
 @{
 RootModule = 'learnExport.psm1'
-ModuleVersion = '0.2.0'
+ModuleVersion = '1.0'
 # ID used to uniquely identify this module
 GUID = '8d41dc31-5591-4bec-8dbf-991d4ba6f1de'
 Author      = 'Renaud Wangler'
-Description = 'Export Microsoft Learn courses to Markdown, EPUB and PDF.'
+Description = 'Export Microsoft Learn courses to Markdown and HTML.'
 CompanyName = 'ib Cegos'
 Copyright = '(c) Renaud Wangler. All rights reserved.'
 FunctionsToExport = @( 'Export-ibCourse' )
@@ -25,8 +25,8 @@ PrivateData = @{
         Tags = @(
             'MicrosoftLearn'
             'Training'
-            'EPUB'
-            'PDF'
+            'Markdown',
+            'HTML',
             'Pandoc')
         # A URL to the license for this module.
         # LicenseUri = ''
